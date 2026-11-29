@@ -19,7 +19,10 @@ pub mod machine_module {
 
     /// System input.
     #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-    pub struct Input {}
+    pub struct Input {
+        // When QMI_READY becomes 1, it lets the QMI logic finish the init loop; until then, QMI is stuck in "while(QMI_Busy)" of c code.
+        pub QMI_READY: Bitvector<1>,
+    }
 
     /// System state.
     #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -40,23 +43,24 @@ pub mod machine_module {
         qmi_direct_tx: Bitvector<32>,
         qmi_direct_rx: Bitvector<32>,
 
-        // what is the flash doing
+        // What operation mode the flash is in
         flash_mode: Bitvector<2>,
-        // count how many bytes are recieved
+        // Count how many bytes are received.
         flash_count: Bitvector<16>,
-        // addr for read/write is 24bits long
+        // Address for reads/writes is 24 bits long.
         flash_addr: Bitvector<24>,
-        // for returning flash data, couldn't do a tuple return
+        // Stores flash data.
         flash_result: Bitvector<8>,
-        // flash memory 4 bytes for testing has to increased later
+        // Flash memory: currently 8 bytes for testing; increase later.
         flash_memory: BitvectorArray<3, 8>,
+        qmi_init_correct: Bitvector<1>,
     }
 
     #[derive(Clone, PartialEq, Eq, Hash, Debug)]
     pub struct System {
-        /// no programm flash but programm code is in sram_static
-        /// sram_dynamic for globals etc
-        /// here stored as little-endian halfwords
+        /// No program flash; program code is in sram_static.
+        /// sram_dynamic stores globals, etc.
+        /// Program code is stored here as little-endian halfwords.
         pub sram_static: BitvectorArray<14, 8>,
         pub sram_dynamic: BitvectorArray<14, 8>,
         pub pc_entry: Bitvector<64>,
@@ -86,7 +90,7 @@ pub mod machine_module {
             let sram_dynamic = Clone::clone(&self.sram_dynamic);
             let PC = Clone::clone(&self.pc_entry);
             // 0x06 at 29:22
-            let qmi_direct_csr = Bitvector::<32>::new(0x06) << Bitvector::<32>::new(22);
+            let qmi_direct_csr = Bitvector::<32>::new(0x18000002);
             let qmi_direct_tx = Clone::clone(&self.qmi_direct_tx);
             let qmi_direct_rx = Clone::clone(&self.qmi_direct_rx);
             let flash_mode = Bitvector::<2>::new(0);
@@ -94,6 +98,7 @@ pub mod machine_module {
             let flash_addr = Bitvector::<24>::new(0);
             let flash_result = Bitvector::<8>::new(0);
             let flash_memory = BitvectorArray::<3, 8>::new_filled(byte_zero);
+            let qmi_init_correct = Bitvector::<1>::new(0);
 
             State {
                 // Program Counter starts at zero
@@ -108,12 +113,12 @@ pub mod machine_module {
                 flash_addr,
                 flash_result,
                 flash_memory,
+                qmi_init_correct,
             }
         }
 
         fn next(&self, state: &State, input: &Input, param: &Param) -> State {
             // fetch first instruction halfword
-            // gets from flash so new methode here as well?
             let first_half: Unsigned<16> = Self::pc_halfword(self, state.PC);
             let opcode_low = Ext::<2>::ext(first_half);
             let first_half_1 = first_half >> Unsigned::<16>::new(2);
@@ -122,11 +127,23 @@ pub mod machine_module {
             // move PC past the first halfword
             let PC = state.PC + Bitvector::<64>::new(2);
 
+            let mut qmi_init_correct = Clone::clone(&state.qmi_init_correct);
+            let mut qmi_direct_csr = Clone::clone(&state.qmi_direct_csr);
+
+            // If qmi_en (0x1) is set in qmi_direct_csr and QMI_READY is 1, QMI is properly initialized and qmi_busy is cleared.
+            if input.QMI_READY == Bitvector::<1>::new(1)
+                && ((qmi_direct_csr & Bitvector::<32>::new(0x1)) == Bitvector::<32>::new(0x1))
+            {
+                qmi_init_correct = Bitvector::<1>::new(1);
+                // QMI_Busy is second last byte FFFFFFF + 1101 -> 8+4+1 -> 0xD
+                qmi_direct_csr = qmi_direct_csr & Bitvector::<32>::new(0xFFFFFFFD);
+            }
+
             let mut next_state = State {
                 PC,
                 reg: Clone::clone(&state.reg),
                 sram_dynamic: Clone::clone(&state.sram_dynamic),
-                qmi_direct_csr: Clone::clone(&state.qmi_direct_csr),
+                qmi_direct_csr,
                 qmi_direct_tx: Clone::clone(&state.qmi_direct_tx),
                 qmi_direct_rx: Clone::clone(&state.qmi_direct_rx),
                 flash_mode: Clone::clone(&state.flash_mode),
@@ -134,6 +151,7 @@ pub mod machine_module {
                 flash_addr: Clone::clone(&state.flash_addr),
                 flash_result: Clone::clone(&state.flash_result),
                 flash_memory: Clone::clone(&state.flash_memory),
+                qmi_init_correct,
             };
 
             // perform instruction according to quadrant
@@ -799,6 +817,7 @@ pub mod machine_module {
                 flash_addr,
                 flash_result,
                 flash_memory,
+                qmi_init_correct: Clone::clone(&state.qmi_init_correct),
             }
         }
 
@@ -970,6 +989,7 @@ pub mod machine_module {
                 flash_addr,
                 flash_result,
                 flash_memory,
+                qmi_init_correct: Clone::clone(&state.qmi_init_correct),
             }
         }
 
@@ -1201,6 +1221,7 @@ pub mod machine_module {
                 flash_addr: Clone::clone(&state.flash_addr),
                 flash_result: Clone::clone(&state.flash_result),
                 flash_memory: Clone::clone(&state.flash_memory),
+                qmi_init_correct: Clone::clone(&state.qmi_init_correct),
             }
         }
 
@@ -1414,6 +1435,7 @@ pub mod machine_module {
                 flash_addr,
                 flash_result,
                 flash_memory,
+                qmi_init_correct: Clone::clone(&state.qmi_init_correct),
             }
         }
 
@@ -1575,10 +1597,9 @@ pub mod machine_module {
                     "00000000" => {
                         load_value = Into::<Bitvector<64>>::into(Ext::<64>::ext(Into::<Unsigned<32>>::into(state.qmi_direct_csr)));
                     }
-                    // probably dont need load of tx so shouldnt be an option?
                     // TX 0x4
                     "00000100" => {
-                        load_value = Into::<Bitvector<64>>::into(Ext::<64>::ext(Into::<Unsigned<32>>::into(state.qmi_direct_tx)));
+                        panic!("No load on TX-register!");
                     }
                     // probably no store here only read
                     // RX 0x8
@@ -1620,19 +1641,19 @@ pub mod machine_module {
                     "00000011" =>{
                         flash_mode = Bitvector::<2>::new(3);
                     }
-                    // Page prgram 0x02
+                    // Page program 0x02
                     "00000010" =>{
                         flash_mode = Bitvector::<2>::new(2);
                     }
                     _ => {
-                        unimplemented!("Flash-flash_mode not supported!");
+                        unimplemented!("Flash mode not supported!");
                     }
                 });
                 flash_result = Bitvector::<8>::new(0);
                 flash_count = flash_count + Bitvector::<16>::new(1);
             } else {
                 flash_result = Bitvector::<8>::new(0);
-                // distingish between flash_modes and then do flash_mode specific byte handling
+                // Distinguish between flash modes and handle bytes according to the mode.
                 bitmask_switch!(flash_mode {
                     // JEDEC_ID
                     "01" => {
@@ -1643,10 +1664,10 @@ pub mod machine_module {
                         } else if flash_count == Bitvector::<16>::new(3) {
                             flash_result = Bitvector::<8>::new(0x16);
                         } else {
-                            unimplemented!("wrong byte cunt on JEDEC_ID");
+                            unimplemented!("Wrong byte count on JEDEC_ID");
                         }
                     }
-                    //read 0x03 3x flash_addr byte then data byte is shifted out MSB fitst and flash_addr is incremented
+                    // Read 0x03: three flash_addr bytes, then data is shifted out most-significant byte first and flash_addr is incremented.
                     "11" => {
                         if flash_count == Bitvector::<16>::new(1) {
                             flash_addr = Into::<Bitvector<24>>::into(Ext::<24>::ext(Into::<Unsigned<8>>::into(data))) << Bitvector::<24>::new(16);
@@ -1655,12 +1676,12 @@ pub mod machine_module {
                         } else if flash_count == Bitvector::<16>::new(3) {
                            flash_addr = flash_addr  | Into::<Bitvector<24>>::into(Ext::<24>::ext(Into::<Unsigned<8>>::into(data)));
                         } else if Into::<Unsigned<16>>::into(flash_count) > Unsigned::<16>::new(3){
-                            // cast flash_addr into 2bit vecotr
+                            // Cast flash_addr into a 3-bit vector.
                             let small_flash_addr: Bitvector<3> = Into::<Bitvector<3>>::into(Ext::<3>::ext(Into::<Unsigned<24>>::into(flash_addr)),);
                             let offset: Bitvector<3> = Into::<Bitvector<3>>::into(Ext::<3>::ext(Into::<Unsigned<16>>::into(flash_count - Bitvector::<16>::new(4)),));
                             flash_result = flash_memory[small_flash_addr + offset];
                         }else {
-                            unimplemented!("wrong byte cunt on READ");
+                            unimplemented!("Wrong byte count on READ");
                         }
                     }
                     //write 0x02
@@ -1672,15 +1693,15 @@ pub mod machine_module {
                         } else if flash_count == Bitvector::<16>::new(3) {
                            flash_addr = flash_addr  | Into::<Bitvector<24>>::into(Ext::<24>::ext(Into::<Unsigned<8>>::into(data)));
                         } else if Into::<Unsigned<16>>::into(flash_count) > Unsigned::<16>::new(3){
-                            // cast flash_addr into 2bit vecotr
+                            // Cast flash_addr into a 3-bit vector.
                             let small_flash_addr: Bitvector<3> = Into::<Bitvector<3>>::into(Ext::<3>::ext(Into::<Unsigned<24>>::into(flash_addr)),);
                             let offset: Bitvector<3> = Into::<Bitvector<3>>::into(Ext::<3>::ext(Into::<Unsigned<16>>::into(flash_count - Bitvector::<16>::new(4)),));
                             flash_memory[small_flash_addr + offset] = data;
                         }else {
-                            unimplemented!("wrong byte cunt on WRITE");
+                            unimplemented!("Wrong byte count on WRITE");
                         }
                     }
-                    _ => unimplemented!("unknown flash_mode"),
+                    _ => unimplemented!("Unknown flash mode"),
                 });
                 flash_count = flash_count + Bitvector::<16>::new(1);
             }
@@ -1697,6 +1718,7 @@ pub mod machine_module {
                 flash_addr,
                 flash_result,
                 flash_memory,
+                qmi_init_correct: Clone::clone(&state.qmi_init_correct),
             }
         }
 
@@ -1808,18 +1830,18 @@ pub mod machine_module {
                         if(qmi_direct_csr & Bitvector::<32>::new(4)) == Bitvector::<32>::new(0){
                             // has to be reset
                             flash_count = Bitvector::<16>::new(0);
-                            // here not necesariy but is cleaner
+                            // This is not necessary, but it is cleaner.
                             flash_result = Bitvector::<8>::new(0);
                             flash_addr = Bitvector::<24>::new(0);
                             flash_mode = Bitvector::<2>::new(0);
-                        }   
+                        }
                     }
                     // TX 0x4
                     "00000100" => {
                         qmi_direct_tx = Into::<Bitvector<32>>::into(Ext::<32>::ext(store_unsigned));
                         // CS high
                         if(qmi_direct_csr & Bitvector::<32>::new(4)) == Bitvector::<32>::new(4){
-                            // every tx is handled by flash_compute. flash_computes always retunrs something must be handle by qmi depending on NOPUSH
+                            // Every TX is handled by flash_compute, which always returns a value for QMI to handle depending on NOPUSH.
                             let data: Bitvector<8> = Into::<Bitvector<8>>::into(Ext::<8>::ext(store_unsigned));
                             let flash_state: State = Self::flash_compute(&state, data);
                             flash_mode = flash_state.flash_mode;
@@ -1828,14 +1850,14 @@ pub mod machine_module {
                             flash_result = flash_state.flash_result;
                             flash_memory = flash_state.flash_memory;
                             // nopush later
-                            qmi_direct_rx = Into::<Bitvector<32>>::into(Ext::<32>::ext(Into::<Unsigned<8>>::into(flash_state.flash_result),)); 
+                            qmi_direct_rx = Into::<Bitvector<32>>::into(Ext::<32>::ext(Into::<Unsigned<8>>::into(flash_state.flash_result),));
                         }
-                        
+
                     }
                     // probably no store here only read
                     // RX 0x8
                     "00001000" => {
-                        qmi_direct_rx = Into::<Bitvector<32>>::into(Ext::<32>::ext(store_unsigned));
+                        panic!("No Store on RX-register!");
                     }
                     _ => {
                         unimplemented!("Store at given address");
@@ -1857,6 +1879,7 @@ pub mod machine_module {
                 flash_addr,
                 flash_result,
                 flash_memory,
+                qmi_init_correct: Clone::clone(&state.qmi_init_correct),
             }
         }
 
