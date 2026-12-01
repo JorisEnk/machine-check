@@ -1,7 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 use clap::Args;
-use machine_check::{ExecArgs, ExecError, ExecResult, ExecStats};
+use machine_check::{Bitvector, ExecArgs, ExecError, ExecResult, ExecStats};
 
 mod dwarf;
 mod elf;
@@ -49,16 +49,35 @@ pub fn execute(exec_args: ExecArgs, system_args: SystemArgs) -> ExecResult {
 #[allow(dead_code)]
 fn simulate(elf_file: &str, num_steps: usize) {
     let (system, _symbols) = elf::parse_elf(elf_file).expect("ELF file should be parseable");
-    let input = system::machine_module::Input {};
+    let mut input = system::machine_module::Input {
+        QMI_READY: machine_check::Bitvector::<1>::new(0),
+    };
     let param = system::machine_module::Param {
         reg: machine_check::BitvectorArray::new_filled(machine_check::Bitvector::new(0)),
     };
 
     let mut state = machine_check::Machine::init(&system, &input, &param);
+    let n: usize = num_steps / 2;
 
-    for i in 0..num_steps {
+    for i in 0..num_steps { 
+        if i > n{
+            input.QMI_READY = Bitvector::<1>::new(1);
+        }
         state = machine_check::Machine::next(&system, &state, &input, &param);
 
         eprintln!("Step {}: {:#X?}", i, state);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn simulate_qmi_store() {
+        simulate(
+            "/Users/joris/Developer/Masterprojekt/firmware-parser/build/main.elf",
+            60,
+        );
     }
 }

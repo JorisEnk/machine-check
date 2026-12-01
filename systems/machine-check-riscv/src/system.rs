@@ -90,7 +90,7 @@ pub mod machine_module {
             let sram_dynamic = Clone::clone(&self.sram_dynamic);
             let PC = Clone::clone(&self.pc_entry);
             // 0x06 at 29:22
-            let qmi_direct_csr = Bitvector::<32>::new(0x18000002);
+            let qmi_direct_csr = Bitvector::<32>::new(0x06) << Bitvector::<32>::new(22);
             let qmi_direct_tx = Clone::clone(&self.qmi_direct_tx);
             let qmi_direct_rx = Clone::clone(&self.qmi_direct_rx);
             let flash_mode = Bitvector::<2>::new(0);
@@ -207,6 +207,7 @@ pub mod machine_module {
             let mut qmi_direct_csr = Clone::clone(&state.qmi_direct_csr);
             let mut qmi_direct_tx = Clone::clone(&state.qmi_direct_tx);
             let mut qmi_direct_rx = Clone::clone(&state.qmi_direct_rx);
+            let mut qmi_init_correct = Clone::clone(&state.qmi_init_correct);
             let mut flash_mode = Clone::clone(&state.flash_mode);
             let mut flash_count = Clone::clone(&state.flash_count);
             let mut flash_addr = Clone::clone(&state.flash_addr);
@@ -589,6 +590,7 @@ pub mod machine_module {
                     qmi_direct_csr = Clone::clone(&store_result.qmi_direct_csr);
                     qmi_direct_tx = Clone::clone(&store_result.qmi_direct_tx);
                     qmi_direct_rx = Clone::clone(&store_result.qmi_direct_rx);
+                    qmi_init_correct = Clone::clone(&store_result.qmi_init_correct);
                     flash_mode = Clone::clone(&store_result.flash_mode);
                     flash_count = Clone::clone(&store_result.flash_count);
                     flash_addr = Clone::clone(&store_result.flash_addr);
@@ -817,7 +819,7 @@ pub mod machine_module {
                 flash_addr,
                 flash_result,
                 flash_memory,
-                qmi_init_correct: Clone::clone(&state.qmi_init_correct),
+                qmi_init_correct,
             }
         }
 
@@ -833,6 +835,7 @@ pub mod machine_module {
             let mut qmi_direct_csr = Clone::clone(&state.qmi_direct_csr);
             let mut qmi_direct_tx = Clone::clone(&state.qmi_direct_tx);
             let mut qmi_direct_rx = Clone::clone(&state.qmi_direct_rx);
+            let mut qmi_init_correct = Clone::clone(&state.qmi_init_correct);
             let mut flash_mode = Clone::clone(&state.flash_mode);
             let mut flash_count = Clone::clone(&state.flash_count);
             let mut flash_addr = Clone::clone(&state.flash_addr);
@@ -922,6 +925,7 @@ pub mod machine_module {
                         qmi_direct_csr = Clone::clone(&store_result.qmi_direct_csr);
                         qmi_direct_tx = Clone::clone(&store_result.qmi_direct_tx);
                         qmi_direct_rx = Clone::clone(&store_result.qmi_direct_rx);
+                        qmi_init_correct = Clone::clone(&store_result.qmi_init_correct);
                         flash_mode = Clone::clone(&store_result.flash_mode);
                         flash_count = Clone::clone(&store_result.flash_count);
                         flash_addr = Clone::clone(&store_result.flash_addr);
@@ -970,6 +974,7 @@ pub mod machine_module {
                         qmi_direct_csr = Clone::clone(&store_result.qmi_direct_csr);
                         qmi_direct_tx = Clone::clone(&store_result.qmi_direct_tx);
                         qmi_direct_rx = Clone::clone(&store_result.qmi_direct_rx);
+                        qmi_init_correct = Clone::clone(&store_result.qmi_init_correct);
                         // 64 bit operation not on flash
                     }
                 }
@@ -989,7 +994,7 @@ pub mod machine_module {
                 flash_addr,
                 flash_result,
                 flash_memory,
-                qmi_init_correct: Clone::clone(&state.qmi_init_correct),
+                qmi_init_correct,
             }
         }
 
@@ -1007,6 +1012,7 @@ pub mod machine_module {
             let qmi_direct_csr = Clone::clone(&state.qmi_direct_csr);
             let qmi_direct_tx = Clone::clone(&state.qmi_direct_tx);
             let qmi_direct_rx = Clone::clone(&state.qmi_direct_rx);
+            let qmi_init_correct = Clone::clone(&state.qmi_init_correct);
 
             // all C extension instructions in this quadrant (1) implemented
 
@@ -1221,7 +1227,7 @@ pub mod machine_module {
                 flash_addr: Clone::clone(&state.flash_addr),
                 flash_result: Clone::clone(&state.flash_result),
                 flash_memory: Clone::clone(&state.flash_memory),
-                qmi_init_correct: Clone::clone(&state.qmi_init_correct),
+                qmi_init_correct,
             }
         }
 
@@ -1238,6 +1244,7 @@ pub mod machine_module {
             let mut qmi_direct_csr = Clone::clone(&state.qmi_direct_csr);
             let mut qmi_direct_tx = Clone::clone(&state.qmi_direct_tx);
             let mut qmi_direct_rx = Clone::clone(&state.qmi_direct_rx);
+            let mut qmi_init_correct = Clone::clone(&state.qmi_init_correct);
             let mut flash_mode = Clone::clone(&state.flash_mode);
             let mut flash_count = Clone::clone(&state.flash_count);
             let mut flash_addr = Clone::clone(&state.flash_addr);
@@ -1387,6 +1394,7 @@ pub mod machine_module {
                     qmi_direct_csr = Clone::clone(&store_result.qmi_direct_csr);
                     qmi_direct_tx = Clone::clone(&store_result.qmi_direct_tx);
                     qmi_direct_rx = Clone::clone(&store_result.qmi_direct_rx);
+                    qmi_init_correct = Clone::clone(&store_result.qmi_init_correct);
                     flash_mode = Clone::clone(&store_result.flash_mode);
                     flash_count = Clone::clone(&store_result.flash_count);
                     flash_addr = Clone::clone(&store_result.flash_addr);
@@ -1435,7 +1443,7 @@ pub mod machine_module {
                 flash_addr,
                 flash_result,
                 flash_memory,
-                qmi_init_correct: Clone::clone(&state.qmi_init_correct),
+                qmi_init_correct,
             }
         }
 
@@ -1592,24 +1600,33 @@ pub mod machine_module {
                 let relative_address = Into::<Bitvector<8>>::into(Ext::<8>::ext(
                     address - Unsigned::<64>::new(0x400d_0000),
                 ));
-                bitmask_switch!(relative_address {
-                    // CSR 0x0
-                    "00000000" => {
-                        load_value = Into::<Bitvector<64>>::into(Ext::<64>::ext(Into::<Unsigned<32>>::into(state.qmi_direct_csr)));
-                    }
-                    // TX 0x4
-                    "00000100" => {
-                        panic!("No load on TX-register!");
-                    }
-                    // probably no store here only read
-                    // RX 0x8
-                    "00001000" => {
-                        load_value = Into::<Bitvector<64>>::into(Ext::<64>::ext(Into::<Unsigned<32>>::into(state.qmi_direct_rx)));
-                    }
-                    _ => {
-                        unimplemented!("Load at given address");
-                    }
-                });
+                // QMI is correctly initialized
+                if state.qmi_init_correct == Bitvector::<1>::new(1){
+                    bitmask_switch!(relative_address {
+                        // CSR 0x0
+                        "00000000" => {
+                            load_value = Into::<Bitvector<64>>::into(Ext::<64>::ext(Into::<Unsigned<32>>::into(state.qmi_direct_csr)));
+                        }
+                        // TX 0x4
+                        "00000100" => {
+                            panic!("No load on TX-register!");
+                        }
+                        // probably no store here only read
+                        // RX 0x8
+                        "00001000" => {
+                            load_value = Into::<Bitvector<64>>::into(Ext::<64>::ext(Into::<Unsigned<32>>::into(state.qmi_direct_rx)));
+                        }
+                        _ => {
+                            unimplemented!("Load at given address");
+                        }
+                    });
+                //QMI is not yet initialized, reading of only csr is allowed (check qmi_busy flag)
+                }else if relative_address == Bitvector::<8>::new(0){
+                    load_value = Into::<Bitvector<64>>::into(Ext::<64>::ext(Into::<Unsigned<32>>::into(state.qmi_direct_csr)));
+                // load of tx and rx is not allowed qmi not initialized
+                }else{
+                    panic!("load of TX/RX is not allowed: QMI is not yet initialized!");
+                }
             } else {
                 unimplemented!("Load at given address");
             }
@@ -1749,6 +1766,7 @@ pub mod machine_module {
             let mut qmi_direct_csr = Clone::clone(&state.qmi_direct_csr);
             let mut qmi_direct_tx = Clone::clone(&state.qmi_direct_tx);
             let mut qmi_direct_rx = Clone::clone(&state.qmi_direct_rx);
+            let mut qmi_init_correct = Clone::clone(&state.qmi_init_correct);
 
             let mut flash_mode = Clone::clone(&state.flash_mode);
             let mut flash_count = Clone::clone(&state.flash_count);
@@ -1821,48 +1839,65 @@ pub mod machine_module {
                 let relative_address = Into::<Bitvector<8>>::into(Ext::<8>::ext(
                     address - Unsigned::<64>::new(0x400d_0000),
                 ));
-                bitmask_switch!(relative_address {
-                    // CSR 0x0
-                    "00000000" => {
-                        qmi_direct_csr = Into::<Bitvector<32>>::into(Ext::<32>::ext(store_unsigned));
-                        // here is CS change can happen, so later can reset the Flash state.
-                        // CS low
-                        if(qmi_direct_csr & Bitvector::<32>::new(4)) == Bitvector::<32>::new(0){
-                            // has to be reset
-                            flash_count = Bitvector::<16>::new(0);
-                            // This is not necessary, but it is cleaner.
-                            flash_result = Bitvector::<8>::new(0);
-                            flash_addr = Bitvector::<24>::new(0);
-                            flash_mode = Bitvector::<2>::new(0);
+                // QMI is initialized
+                if qmi_init_correct == Bitvector::<1>::new(1){
+                    bitmask_switch!(relative_address {
+                        // CSR 0x0
+                        "00000000" => {
+                            qmi_direct_csr = Into::<Bitvector<32>>::into(Ext::<32>::ext(store_unsigned));
+                            // here CS change can happen, so later can reset the Flash state.
+                            // CS low
+                            if(qmi_direct_csr & Bitvector::<32>::new(4)) == Bitvector::<32>::new(0){
+                                // has to be reset
+                                flash_count = Bitvector::<16>::new(0);
+                                // This is not necessary, but it is cleaner.
+                                flash_result = Bitvector::<8>::new(0);
+                                flash_addr = Bitvector::<24>::new(0);
+                                flash_mode = Bitvector::<2>::new(0);
+                            }
+                            // ~QMI_EN
+                            if(qmi_direct_csr & Bitvector::<32>::new(1)) == Bitvector::<32>::new(0){
+                                qmi_init_correct = Bitvector::<1>::new(0);
+                            }
                         }
-                    }
-                    // TX 0x4
-                    "00000100" => {
-                        qmi_direct_tx = Into::<Bitvector<32>>::into(Ext::<32>::ext(store_unsigned));
-                        // CS high
-                        if(qmi_direct_csr & Bitvector::<32>::new(4)) == Bitvector::<32>::new(4){
-                            // Every TX is handled by flash_compute, which always returns a value for QMI to handle depending on NOPUSH.
-                            let data: Bitvector<8> = Into::<Bitvector<8>>::into(Ext::<8>::ext(store_unsigned));
-                            let flash_state: State = Self::flash_compute(&state, data);
-                            flash_mode = flash_state.flash_mode;
-                            flash_count = flash_state.flash_count;
-                            flash_addr = flash_state.flash_addr;
-                            flash_result = flash_state.flash_result;
-                            flash_memory = flash_state.flash_memory;
-                            // nopush later
-                            qmi_direct_rx = Into::<Bitvector<32>>::into(Ext::<32>::ext(Into::<Unsigned<8>>::into(flash_state.flash_result),));
-                        }
+                        // TX 0x4
+                        "00000100" => {
+                            qmi_direct_tx = Into::<Bitvector<32>>::into(Ext::<32>::ext(store_unsigned));
+                            // CS high
+                            if(qmi_direct_csr & Bitvector::<32>::new(4)) == Bitvector::<32>::new(4){
+                                // Every TX is handled by flash_compute, which always returns a value for QMI to handle depending on NOPUSH.
+                                let data: Bitvector<8> = Into::<Bitvector<8>>::into(Ext::<8>::ext(store_unsigned));
+                                let flash_state: State = Self::flash_compute(&state, data);
+                                flash_mode = flash_state.flash_mode;
+                                flash_count = flash_state.flash_count;
+                                flash_addr = flash_state.flash_addr;
+                                flash_result = flash_state.flash_result;
+                                flash_memory = flash_state.flash_memory;
+                                // nopush later
+                                qmi_direct_rx = Into::<Bitvector<32>>::into(Ext::<32>::ext(Into::<Unsigned<8>>::into(flash_state.flash_result),));
+                            }
 
-                    }
-                    // probably no store here only read
-                    // RX 0x8
-                    "00001000" => {
-                        panic!("No Store on RX-register!");
-                    }
-                    _ => {
-                        unimplemented!("Store at given address");
-                    }
-                });
+                        }
+                        // probably no store here only read
+                        // RX 0x8
+                        "00001000" => {
+                            panic!("No Store on RX-register!");
+                        }
+                        _ => {
+                            unimplemented!("Store at given address");
+                        }
+                    });
+                // only write on csr is possible to enable qmi    
+                }else if relative_address == Bitvector::<8>::new(0) && (Into::<Bitvector<32>>::into(Ext::<32>::ext(store_unsigned)) & Bitvector::<32>::new(0x1)) == Bitvector::<32>::new(0x1){
+                    // QMI-Enable
+                    qmi_direct_csr = Into::<Bitvector<32>>::into(Ext::<32>::ext(store_unsigned));
+                    // set QMI to busy
+                    qmi_direct_csr = qmi_direct_csr | Bitvector::<32>::new(0x2);
+                }
+                // store on tx/rx is not allowed 
+                else{
+                    panic!("store on TX/RX is not allowed: QMI is not yet initialized!");
+                }
             } else {
                 unimplemented!("Store at given address");
             }
@@ -1879,7 +1914,7 @@ pub mod machine_module {
                 flash_addr,
                 flash_result,
                 flash_memory,
-                qmi_init_correct: Clone::clone(&state.qmi_init_correct),
+                qmi_init_correct,
             }
         }
 
